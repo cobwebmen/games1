@@ -11,6 +11,7 @@ BRAND        = "New Games"         # logonun yanında / logo yoksa başlıkta g�
 LINKEDIN_URL = "https://www.linkedin.com/in/m-ert/" # ör. "https://www.linkedin.com/in/kullanici-adin"  (boşsa gösterilmez)
 LOGO_FILE    = "logo.png"          # depoya bu isimle yüklenen logo (yoksa sadece isim yazılır)
 TOP_N        = 10                  # mailin içinde listelenecek oyun sayısı (0 = liste yok)
+DASHBOARD_URL = "https://cobwebmen.github.io/games1/"   # panelin adresi (build_site.py'deki SITE_URL ile aynı)
 # =====================================================================
 
 csvs = sorted(glob.glob("new_games_*.csv"))
@@ -54,6 +55,11 @@ top_block = (
     f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px">{items}</table>'
     '</td></tr>') if items else ""
 
+dash_btn = (
+    f'<a href="{e(DASHBOARD_URL)}" style="display:inline-block;background:#1df08b;color:#050505;'
+    'text-decoration:none;font-size:15px;font-weight:700;padding:13px 30px;border-radius:7px">Open the dashboard</a>'
+) if DASHBOARD_URL else ""
+
 linkedin = (
     f'<a href="{e(LINKEDIN_URL)}" style="display:inline-block;background:#1df08b;color:#050505;'
     'text-decoration:none;font-size:13px;font-weight:600;padding:7px 16px;border-radius:5px">LinkedIn</a>'
@@ -68,12 +74,13 @@ body = f"""<!doctype html><html lang="en"><body style="margin:0;padding:0;backgr
 <tr><td style="padding:18px 32px 6px;font-size:15px;color:#c5d1ca">Scan of {e(day)}</td></tr>
 <tr><td style="padding:0 32px"><div style="font-size:46px;font-weight:800;color:#1df08b;line-height:1.1">{len(rows):,}</div>
 <div style="font-size:15px;color:#c5d1ca;padding-top:4px">new mobile games found</div></td></tr>
-<tr><td style="padding:18px 32px 20px">
+<tr><td style="padding:18px 32px 4px">{dash_btn}</td></tr>
+<tr><td style="padding:14px 32px 20px">
 <span style="display:inline-block;background:#101311;border-radius:8px;padding:10px 18px;margin:0 4px;font-size:14px"><b>{ios:,}</b> <span style="color:#7f8f86">iOS</span></span>
 <span style="display:inline-block;background:#101311;border-radius:8px;padding:10px 18px;margin:0 4px;font-size:14px"><b>{android:,}</b> <span style="color:#7f8f86">Android</span></span>
 </td></tr>
 {top_block}
-<tr><td style="padding:24px 32px 6px;font-size:14px;color:#c5d1ca">Full list attached: searchable HTML table and CSV.</td></tr>
+<tr><td style="padding:24px 32px 6px;font-size:14px;color:#c5d1ca">Browse and filter everything on the dashboard. The full list is also attached as HTML and CSV.</td></tr>
 <tr><td style="padding:22px 32px 0">{linkedin}</td></tr>
 <tr><td style="padding:18px 32px 0;font-size:12px;color:#56635b">See you tomorrow · {e(BRAND)}</td></tr>
 </table></td></tr></table></body></html>"""
@@ -87,7 +94,8 @@ msg = EmailMessage()
 msg["Subject"] = f"{len(rows)} new mobile games · {day}"
 msg["From"] = f"{BRAND} <{os.environ['SMTP_USER']}>"
 msg["To"] = os.environ["MAIL_TO"]
-msg.set_content(f"Scan of {day}: {len(rows)} new games ({ios} iOS, {android} Android).\n"
+msg.set_content(f"Scan of {day}: {len(rows)} new games ({ios} iOS, {android} Android).\n" +
+                (f"Dashboard: {DASHBOARD_URL}\n" if DASHBOARD_URL else "") +
                 "CSV and HTML attached." + (f"\n\nLinkedIn: {LINKEDIN_URL}" if LINKEDIN_URL else ""))
 msg.add_alternative(body, subtype="html")
 if has_logo:
