@@ -2,13 +2,25 @@ name: new-games
 
 on:
   schedule:
-    - cron: "15 11 * * *"      
-  workflow_dispatch:
+    - cron: "43 23 * * *"    # 23:43 UTC = 02:43 Türkiye
+  workflow_dispatch:          # Actions sekmesinden elle çalıştırma düğmesi
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: new-games
+  cancel-in-progress: false
 
 jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -16,7 +28,18 @@ jobs:
           python-version: "3.12"
       - run: pip install requests google-play-scraper
       - run: python new_games.py
+
+      # herkese açık web sayfası
+      - run: python build_site.py
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+      # mail (sayfa yayınlanamasa da gönderilir)
       - run: python send_mail.py
+        if: always()
         env:
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
@@ -28,4 +51,10 @@ jobs:
         with:
           name: new-games
           path: new_games_*.*
-          retention-days: 30
+          retention-days: 14
+
+      # LinkedIn paylaşımı (yalnızca sayfa yayınlandıysa; LINKEDIN_TOKEN yoksa atlanır)
+      - run: python post_linkedin.py
+        if: steps.deploy.outcome == 'success'
+        env:
+          LINKEDIN_TOKEN: ${{ secrets.LINKEDIN_TOKEN }}
