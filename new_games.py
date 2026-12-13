@@ -70,6 +70,95 @@ def fetch(url, tries=4, timeout=60):
     return None
 
 
+# ------------------------- GELİŞTİRİCİ ÜLKESİ ------------------------
+# Play'deki geliştirici adresinden ülke çıkarılır (ISO kodu). App Store bu bilgiyi vermediği için
+# iOS oyunlarında aynı geliştiricinin Play'deki adresine bakılır (ad eşleşmesiyle).
+COUNTRY_ALIASES = {
+    "us": ["united states of america", "united states", "usa", "u.s.a.", "u.s."],
+    "gb": ["united kingdom", "great britain", "england", "scotland", "wales", "northern ireland", "uk", "u.k."],
+    "ca": ["canada"], "au": ["australia"], "nz": ["new zealand"],
+    "de": ["germany", "deutschland"], "fr": ["france"], "it": ["italy", "italia"],
+    "es": ["spain", "españa", "espana"], "nl": ["netherlands", "the netherlands", "nederland", "holland"],
+    "be": ["belgium", "belgique", "belgië", "belgie"], "at": ["austria", "österreich", "osterreich"],
+    "ch": ["switzerland", "schweiz", "suisse", "svizzera"], "ie": ["ireland"],
+    "se": ["sweden", "sverige"], "no": ["norway", "norge"], "dk": ["denmark", "danmark"],
+    "fi": ["finland", "suomi"], "jp": ["japan", "日本"],
+    "kr": ["south korea", "republic of korea", "korea, republic of", "korea", "대한민국", "한국"],
+    "sg": ["singapore"], "hk": ["hong kong", "香港"], "tw": ["taiwan", "台灣", "台湾"],
+    "il": ["israel"], "ae": ["united arab emirates", "uae", "u.a.e.", "dubai", "abu dhabi"],
+    "sa": ["saudi arabia", "kingdom of saudi arabia", "ksa"],
+    "tr": ["turkey", "türkiye", "turkiye", "türkei"], "br": ["brazil", "brasil"],
+    "mx": ["mexico", "méxico"], "ar": ["argentina"], "cl": ["chile"], "co": ["colombia"],
+    "pe": ["peru", "perú"], "pl": ["poland", "polska"], "cz": ["czech republic", "czechia", "česká republika"],
+    "hu": ["hungary", "magyarország"], "ro": ["romania", "românia"], "gr": ["greece", "hellas"],
+    "pt": ["portugal"], "ru": ["russia", "russian federation", "россия"], "ua": ["ukraine", "україна"],
+    "za": ["south africa"], "th": ["thailand"], "my": ["malaysia"], "id": ["indonesia"],
+    "ph": ["philippines"], "vn": ["vietnam", "viet nam", "việt nam"], "in": ["india"],
+    "eg": ["egypt"], "qa": ["qatar"], "kw": ["kuwait"],
+    # listede olmayanlar ("Other" olarak görünür)
+    "cn": ["china", "people's republic of china", "中国"], "cy": ["cyprus"], "ee": ["estonia"],
+    "lt": ["lithuania"], "lv": ["latvia"], "bg": ["bulgaria"], "rs": ["serbia"], "hr": ["croatia"],
+    "sk": ["slovakia"], "si": ["slovenia"], "mt": ["malta"], "lu": ["luxembourg"], "is": ["iceland"],
+    "by": ["belarus"], "kz": ["kazakhstan"], "ge": ["georgia"], "am": ["armenia"], "az": ["azerbaijan"],
+    "pk": ["pakistan"], "bd": ["bangladesh"], "lk": ["sri lanka"], "np": ["nepal"], "kh": ["cambodia"],
+    "ng": ["nigeria"], "ke": ["kenya"], "ma": ["morocco"], "tn": ["tunisia"], "dz": ["algeria"],
+    "ir": ["iran"], "iq": ["iraq"], "jo": ["jordan"], "lb": ["lebanon"], "bh": ["bahrain"], "om": ["oman"],
+    "uy": ["uruguay"], "py": ["paraguay"], "bo": ["bolivia"], "ec": ["ecuador"], "ve": ["venezuela"],
+    "cr": ["costa rica"], "pa": ["panama"], "gt": ["guatemala"], "do": ["dominican republic"],
+    "md": ["moldova"], "mk": ["north macedonia"], "al": ["albania"], "uz": ["uzbekistan"],
+    "kg": ["kyrgyzstan"], "mn": ["mongolia"], "mo": ["macau", "macao"],
+}
+_ALIAS_RE = [(code, re.compile(r"(?<![\w])" + re.escape(a) + r"(?![\w])", re.I))
+             for code, names in COUNTRY_ALIASES.items() for a in sorted(names, key=len, reverse=True)]
+_US_STATES = set("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ "
+                 "NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC".split())
+
+
+def country_from_address(addr):
+    """Serbest metin adresten ISO ülke kodu ('' = anlaşılamadı). Adreste en sonda geçen ülke adı kazanır."""
+    if not addr:
+        return ""
+    text = str(addr).strip()
+    best, pos = "", -1
+    for code, rx in _ALIAS_RE:
+        for m in rx.finditer(text):
+            if m.end() > pos:
+                best, pos = code, m.end()
+    # "Georgia" hem ülke hem ABD eyaleti; ABD posta kodu varsa ABD say
+    us_zip = [m for m in re.finditer(r"\b([A-Z]{2})\s+\d{5}(?:-\d{4})?\b", text) if m.group(1) in _US_STATES]
+    if us_zip and (not best or best == "ge" or us_zip[-1].end() >= pos):
+        return "us"
+    return best
+
+
+_LEGAL = {"inc", "llc", "ltd", "limited", "gmbh", "co", "corp", "corporation", "company", "sl", "sa", "srl",
+          "bv", "ab", "oy", "as", "pte", "pty", "kft", "ooo", "sas", "sarl", "spa", "sro", "doo", "plc", "lda",
+          "llp", "ug", "kg", "ag", "ou", "oü", "sti", "şti", "ticaret", "a.ş", "aş", "tic", "san", "ve", "jsc", "lp", "kk", "the"}
+
+
+def dev_key(name):
+    toks = re.findall(r"\w+", (name or "").lower())
+    return " ".join(t for t in toks if t not in _LEGAL)
+
+
+DEV_COUNTRY = {}   # dev_key -> ülke kodu; incelenen her Play sayfasından (eski oyunlar dahil) toplanır
+
+
+def fill_ios_countries(rows):
+    hit = 0
+    for r in rows:
+        if r["platform"] != "iOS" or r.get("country"):
+            continue
+        for name in (r["developer"], r["seller"]):
+            c = DEV_COUNTRY.get(dev_key(name))
+            if c:
+                r["country"] = c
+                hit += 1
+                break
+    total = sum(r["platform"] == "iOS" for r in rows)
+    print(f"  ülke: {hit}/{total} iOS oyununun geliştirici ülkesi Play'den bulundu")
+
+
 # ------------------------------- iOS ---------------------------------
 def ios_ids_from_sitemap():
     idx = fetch("https://apps.apple.com/sitemaps_apps_index_new-app_1.xml")
@@ -143,6 +232,7 @@ def run_ios():
                 "website": a.get("sellerUrl") or "",
                 "email": "",
                 "icon": a.get("artworkUrl100", ""),
+                "country": "",
             })
         empty = 0 if hit else empty + 1
         if (k // 200) % 10 == 0:
@@ -178,6 +268,11 @@ def gp_detail(pkg):
             time.sleep(3 * (i + 1))
     else:
         return None
+    country = country_from_address(d.get("developerAddress"))
+    if country:
+        for name in (d.get("developer"), d.get("developerLegalName")):
+            if dev_key(name):
+                DEV_COUNTRY[dev_key(name)] = country
     if not str(d.get("genreId", "")).startswith("GAME"):
         return None
     try:
@@ -205,6 +300,7 @@ def gp_detail(pkg):
         "website": d.get("developerWebsite") or "",
         "email": d.get("developerEmail") or "",
         "icon": d.get("icon", ""),
+        "country": country,
     }
 
 
@@ -247,7 +343,7 @@ def run_android(ios_rows):
 
 # ------------------------------ ÇIKTI --------------------------------
 COLS = ["platform", "title", "developer", "seller", "released", "status", "genres", "price",
-        "ratings", "installs", "app_id", "store_url", "developer_url", "website", "email", "icon"]
+        "ratings", "installs", "app_id", "store_url", "developer_url", "website", "email", "icon", "country"]
 
 
 def write_csv(rows, path):
@@ -310,6 +406,7 @@ def main():
     rows = run_ios() if RUN_IOS else []
     if RUN_ANDROID:
         rows += run_android(rows)
+    fill_ios_countries(rows)
     seen, uniq = set(), []
     for r in rows:
         key = (r["platform"], r["app_id"] or r["store_url"])
